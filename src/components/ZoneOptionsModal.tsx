@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Plus, Trash2 } from 'lucide-react'
 import { getZoneOptions, setZoneOptions, ZoneOptions, UpdateSecurityPolicy } from '../lib/api'
 import { Modal, Field, Spinner, toast } from './ui'
+import { usesAcl, changedZoneOptions, ZoneOptionsForm } from '../lib/zoneOptions'
 
 // Access-control selects per the Technitium zone options contract.
 const QUERY_ACCESS = ['Deny', 'Allow', 'AllowOnlyPrivateNetworks', 'AllowOnlyZoneNameServers', 'UseSpecifiedNetworkACL', 'AllowZoneNameServersAndUseSpecifiedNetworkACL']
@@ -11,20 +12,19 @@ const NOTIFY = ['None', 'ZoneNameServers', 'SpecifiedNameServers', 'BothZoneAndS
 const UPDATE = ['Deny', 'Allow', 'AllowOnlyZoneNameServers', 'UseSpecifiedNetworkACL', 'AllowZoneNameServersAndUseSpecifiedNetworkACL']
 const REC_TYPES = ['A', 'AAAA', 'CNAME', 'TXT', 'MX', 'SRV', 'PTR', 'NS', 'CAA', 'ANY']
 
-const usesAcl = (v: string) => v === 'UseSpecifiedNetworkACL' || v === 'AllowZoneNameServersAndUseSpecifiedNetworkACL'
 const toLines = (a?: string[]) => (a || []).join('\n')
-// comma-join for the API; an empty list sends 'false' to clear existing values
-const aclParam = (s: string) => { const v = s.split('\n').map(x => x.trim()).filter(Boolean); return v.length ? v.join(',') : 'false' }
 
 const SectionTitle = ({ children }: { children: React.ReactNode }) =>
   <div className="mt-1 text-[11px] font-bold uppercase tracking-wider text-accent">{children}</div>
 
 export default function ZoneOptionsModal({ zone, onClose, onDone }: { zone: string; onClose: () => void; onDone: () => void }) {
-  const { data, isLoading } = useQuery({ queryKey: ['zoneOptions', zone], queryFn: () => getZoneOptions(zone) })
+  // An edit form compares against what it loaded, so it must load from the server on every
+  // open and never start from a cached answer: a stale baseline would hide a real difference.
+  const { data, isFetching, dataUpdatedAt } = useQuery({ queryKey: ['zoneOptions', zone], queryFn: () => getZoneOptions(zone), staleTime: 0, gcTime: 0 })
   return (
     <Modal open onClose={onClose} wide title={`Zone options - ${zone}`}
       footer={null as any}>
-      {isLoading || !data ? <Spinner label="Loading options..." /> : <Body o={data} onClose={onClose} onDone={onDone} />}
+      {isFetching || !data ? <Spinner label="Loading options..." /> : <Body key={dataUpdatedAt} o={data} onClose={onClose} onDone={onDone} />}
     </Modal>
   )
 }
@@ -46,6 +46,14 @@ function Body({ o, onClose, onDone }: { o: ZoneOptions; onClose: () => void; onD
   const [policies, setPolicies] = useState<UpdateSecurityPolicy[]>(o.updateSecurityPolicies || [])
   const [catalog, setCatalog] = useState(o.catalog || '')
   const [busy, setBusy] = useState(false)
+  // The options as loaded, in form shape, to compare against on save.
+  const [loaded] = useState<ZoneOptionsForm>(() => ({
+    queryAccess: o.queryAccess || 'Allow', queryAcl: toLines(o.queryAccessNetworkACL),
+    zoneTransfer: o.zoneTransfer || 'Deny', transferAcl: toLines(o.zoneTransferNetworkACL), transferKeys: o.zoneTransferTsigKeyNames || [],
+    notify: o.notify || 'None', notifyNs: toLines(o.notifyNameServers),
+    update: o.update || 'Deny', updateAcl: toLines(o.updateNetworkACL), policies: o.updateSecurityPolicies || [],
+    catalog: o.catalog || '',
+  }))
 
   const showTransfer = ['Primary', 'Secondary', 'Forwarder', 'Catalog'].includes(type)
   const showNotify = ['Primary', 'Secondary', 'Forwarder', 'Catalog'].includes(type)
@@ -56,30 +64,13 @@ function Body({ o, onClose, onDone }: { o: ZoneOptions; onClose: () => void; onD
   const toggleKey = (k: string) => setTransferKeys(s => s.includes(k) ? s.filter(x => x !== k) : [...s, k])
   const togglePolType = (i: number, t: string) => setPolicies(s => s.map((p, j) => j !== i ? p : ({ ...p, allowedTypes: p.allowedTypes.includes(t) ? p.allowedTypes.filter(x => x !== t) : [...p.allowedTypes, t] })))
 
+  // Only edited options are sent; an emptied catalog takes the zone out of its catalog.
+  const now: ZoneOptionsForm = { queryAccess, queryAcl, zoneTransfer, transferAcl, transferKeys, notify, notifyNs, update, updateAcl, policies, catalog }
+  const patch = changedZoneOptions(type, loaded, now)
+  const dirty = Object.keys(patch).length > 0
   const save = async () => {
+    if (!dirty) { onClose(); return }
     setBusy(true)
-    const patch: Record<string, any> = { queryAccess }
-    if (usesAcl(queryAccess)) patch.queryAccessNetworkACL = aclParam(queryAcl)
-    if (showTransfer) {
-      patch.zoneTransfer = zoneTransfer
-      if (usesAcl(zoneTransfer)) patch.zoneTransferNetworkACL = aclParam(transferAcl)
-      patch.zoneTransferTsigKeyNames = transferKeys.length ? transferKeys.join(',') : 'false'
-    }
-    if (showNotify) {
-      patch.notify = notify
-      if (notify === 'SpecifiedNameServers' || notify === 'BothZoneAndSpecifiedNameServers')
-        patch.notifyNameServers = notifyNs.split('\n').map(x => x.trim()).filter(Boolean).join(',')
-    }
-    if (showUpdate) {
-      patch.update = update
-      if (usesAcl(update)) patch.updateNetworkACL = aclParam(updateAcl)
-    }
-    if (showPolicies) {
-      const valid = policies.filter(p => p.tsigKeyName && p.domain && p.allowedTypes.length)
-      patch.updateSecurityPolicies = valid.length
-        ? valid.map(p => `${p.tsigKeyName}|${p.domain}|${p.allowedTypes.join(',')}`).join('|') : 'false'
-    }
-    if (showCatalog) patch.catalog = catalog
     try { await setZoneOptions(o.name, patch); toast('Zone options saved'); onDone() }
     catch (e: any) { toast(e?.message || 'Failed', 'err') } finally { setBusy(false) }
   }

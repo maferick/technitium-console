@@ -1,6 +1,6 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router-dom'
 import { AuthProvider, useAuth } from './lib/auth'
+import { NodeProvider } from './lib/node'
 import Layout from './components/Layout'
 import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
@@ -20,28 +20,42 @@ import Lists from './pages/Lists'
 import Logs from './pages/Logs'
 import About from './pages/About'
 
-const qc = new QueryClient({
-  defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false, staleTime: 5_000 } },
-})
+// Shown when a stored session could not be checked: the server did not answer, which says
+// nothing about the session, so the user is offered a retry instead of being signed out.
+function Unreachable({ why, retry }: { why: string; retry: () => void }) {
+  return (
+    <div className="grid min-h-screen place-items-center px-4">
+      <div className="card max-w-sm space-y-3 p-6 text-center">
+        <div className="text-sm font-bold text-txt">Cannot reach the DNS server</div>
+        <div className="font-mono text-xs text-mut">{why}</div>
+        <div className="text-xs text-dim">You are still signed in. Try again once the server is back.</div>
+        <button className="btn-primary w-full justify-center" onClick={retry}>Retry</button>
+      </div>
+    </div>
+  )
+}
 
 function RequireAuth() {
-  const { info, ready } = useAuth()
+  const { info, ready, unreachable, retry } = useAuth()
   if (!ready) return <div className="grid min-h-screen place-items-center text-mut">Loading…</div>
+  if (unreachable) return <Unreachable why={unreachable} retry={retry} />
   if (!info) return <Navigate to="/login" replace />
   return <Layout />
 }
 
 function GuestOnly() {
-  const { info, ready } = useAuth()
+  const { info, ready, unreachable, retry } = useAuth()
   if (!ready) return null
+  if (unreachable) return <Unreachable why={unreachable} retry={retry} />
   if (info) return <Navigate to="/" replace />
   return <Outlet />
 }
 
 export default function App() {
   return (
-    <QueryClientProvider client={qc}>
-      <AuthProvider>
+    <AuthProvider>
+      {/* NodeProvider owns the react-query client: one cache per selected cluster node */}
+      <NodeProvider>
         <BrowserRouter>
           <Routes>
             <Route element={<GuestOnly />}>
@@ -68,7 +82,7 @@ export default function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </BrowserRouter>
-      </AuthProvider>
-    </QueryClientProvider>
+      </NodeProvider>
+    </AuthProvider>
   )
 }

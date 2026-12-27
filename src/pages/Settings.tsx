@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Save, Plus, Trash2, Lock, AlertTriangle, Download, Upload } from 'lucide-react'
-import { getSettings, saveSettings, settingsBackupUrl, restoreSettings, BackupFlags } from '../lib/api'
+import { getSettings, saveSettings, downloadBackup as fetchBackup, restoreSettings, BackupFlags } from '../lib/api'
 import { Card, CardHead, Spinner, Field, toast } from '../components/ui'
+import { toForm, settingsParams, changedSettings, changedKeys, settingsError } from '../lib/settings'
 
 const TABS = ['General', 'Web Service', 'Optional Protocols', 'Proxy & Forwarders', 'Recursion', 'Blocking', 'TSIG', 'Backup & Restore'] as const
 type Tab = typeof TABS[number]
@@ -13,7 +14,6 @@ const PROXY_TYPE = ['None', 'Http', 'Socks5']
 const TSIG_ALGO = ['hmac-sha256', 'hmac-sha512', 'hmac-sha384', 'hmac-sha1', 'hmac-md5']
 
 const toList = (v: any) => Array.isArray(v) ? v.join('\n') : (v || '')
-const fromList = (s: string) => s.split('\n').map(x => x.trim()).filter(Boolean).join(',')
 
 function Toggle({ on, set }: { on: boolean; set: (v: boolean) => void }) {
   return <button onClick={() => set(!on)} className={`relative h-6 w-11 shrink-0 rounded-full transition ${on ? 'bg-accent' : 'bg-surface3'}`}><span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all ${on ? 'left-[22px]' : 'left-0.5'}`} /></button>
@@ -57,65 +57,44 @@ function CheckRow({ label, on, set }: { label: string; on: boolean; set: (v: boo
 
 export default function Settings() {
   const qc = useQueryClient()
-  const { data, isLoading } = useQuery({ queryKey: ['settings'], queryFn: getSettings })
+  // An edit form compares against what it loaded, so it must load from the server on every
+  // open and never start from a cached answer: a stale baseline would hide a real difference.
+  const { data, isLoading, isFetching } = useQuery({ queryKey: ['settings'], queryFn: getSettings, staleTime: 0, gcTime: 0 })
   const [tab, setTab] = useState<Tab>('General')
   const [f, setF] = useState<any>(null)
+  // The settings as loaded, kept beside the form so a save can send only the differences.
+  const [base, setBase] = useState<any>(null)
   const [busy, setBusy] = useState(false)
   const [backupFlags, setBackupFlags] = useState<BackupFlags>(BACKUP_DEFAULTS)
   const [restoreFlags, setRestoreFlags] = useState<BackupFlags>(RESTORE_DEFAULTS)
   const [restoreFile, setRestoreFile] = useState<File | null>(null)
   const [deleteExisting, setDeleteExisting] = useState(false)
   const [restoring, setRestoring] = useState(false)
-  useEffect(() => { if (data && !f) setF({ ...data, tsigKeys: (data.tsigKeys || []).map((k: any) => ({ ...k })) }) }, [data])
-  if (isLoading || !f) return <Spinner label="Loading settings…" />
+  const [backingUp, setBackingUp] = useState(false)
+  useEffect(() => { if (data && !f && !isFetching) { setF(toForm(data)); setBase(toForm(data)) } }, [data, f, isFetching])
+  if (isLoading || !f || !base) return <Spinner label="Loading settings…" />
   const set = (k: string, v: any) => setF((s: any) => ({ ...s, [k]: v }))
 
+  // Only what was edited is sent; see src/lib/settings.ts for why.
+  const patch = changedSettings(settingsParams(base), settingsParams(f))
+  const changeCount = changedKeys(settingsParams(base), settingsParams(f)).length
+  const problem = settingsError(settingsParams(base), settingsParams(f))
+
   const save = async () => {
+    if (changeCount === 0 || problem) return
     setBusy(true)
-    const tsig = (f.tsigKeys || []).filter((k: any) => k.keyName && k.sharedSecret)
-      .map((k: any) => `${k.keyName}|${k.sharedSecret}|${k.algorithmName}`).join('|') || 'false'
-    const patch: any = {
-      dnsServerDomain: f.dnsServerDomain, defaultRecordTtl: f.defaultRecordTtl, udpPayloadSize: f.udpPayloadSize,
-      preferIPv6: f.preferIPv6, dnssecValidation: f.dnssecValidation, serveStale: f.serveStale, serveStaleTtl: f.serveStaleTtl,
-      dnsAppsEnableAutomaticUpdate: f.dnsAppsEnableAutomaticUpdate,
-      enableLogging: f.enableLogging, logQueries: f.logQueries, useLocalTime: f.useLocalTime, maxLogFileDays: f.maxLogFileDays, maxStatFileDays: f.maxStatFileDays,
-      proxyType: (f.proxyType || 'None'), proxyAddress: f.proxyAddress || '', proxyPort: f.proxyPort || 0, proxyUsername: f.proxyUsername || '', proxyPassword: f.proxyPassword || '',
-      forwarderProtocol: f.forwarderProtocol, forwarders: fromList(toList(f.forwarders)) || 'false', concurrentForwarding: f.concurrentForwarding, forwarderRetries: f.forwarderRetries, forwarderTimeout: f.forwarderTimeout,
-      recursion: f.recursion, randomizeName: f.randomizeName, qnameMinimization: f.qnameMinimization, resolverRetries: f.resolverRetries, resolverTimeout: f.resolverTimeout, resolverConcurrency: f.resolverConcurrency, resolverMaxStackCount: f.resolverMaxStackCount,
-      enableBlocking: f.enableBlocking, blockingType: f.blockingType, blockingAnswerTtl: f.blockingAnswerTtl, allowTxtBlockingReport: f.allowTxtBlockingReport,
-      blockListUpdateIntervalHours: f.blockListUpdateIntervalHours, blockingBypassList: fromList(toList(f.blockingBypassList)), blockListUrls: fromList(toList(f.blockListUrls)),
-      tsigKeys: tsig,
-      // ---- Web service & HTTPS (lockout-risk) ----
-      webServiceLocalAddresses: fromList(toList(f.webServiceLocalAddresses)),
-      webServiceHttpPort: f.webServiceHttpPort, webServiceTlsPort: f.webServiceTlsPort,
-      webServiceEnableTls: f.webServiceEnableTls, webServiceEnableHttp3: f.webServiceEnableHttp3,
-      webServiceHttpToTlsRedirect: f.webServiceHttpToTlsRedirect, webServiceUseSelfSignedTlsCertificate: f.webServiceUseSelfSignedTlsCertificate,
-      webServiceTlsCertificatePath: f.webServiceTlsCertificatePath || '', webServiceTlsCertificatePassword: f.webServiceTlsCertificatePassword || '',
-      webServiceReverseProxyAddresses: fromList(toList(f.webServiceReverseProxyAddresses)), webServiceRealIpHeader: f.webServiceRealIpHeader || '',
-      // ---- DNS listen endpoints (lockout-risk) ----
-      dnsServerLocalEndPoints: fromList(toList(f.dnsServerLocalEndPoints)),
-      dnsServerIPv4SourceAddresses: fromList(toList(f.dnsServerIPv4SourceAddresses)),
-      dnsServerIPv6SourceAddresses: fromList(toList(f.dnsServerIPv6SourceAddresses)),
-      // ---- Optional protocols (DoT / DoH / DoQ) ----
-      enableDnsOverTls: f.enableDnsOverTls, enableDnsOverHttps: f.enableDnsOverHttps, enableDnsOverHttp3: f.enableDnsOverHttp3,
-      enableDnsOverQuic: f.enableDnsOverQuic, enableDnsOverHttp: f.enableDnsOverHttp,
-      enableDnsOverUdpProxy: f.enableDnsOverUdpProxy, enableDnsOverTcpProxy: f.enableDnsOverTcpProxy,
-      dnsOverTlsPort: f.dnsOverTlsPort, dnsOverHttpsPort: f.dnsOverHttpsPort, dnsOverQuicPort: f.dnsOverQuicPort,
-      dnsOverHttpPort: f.dnsOverHttpPort, dnsOverUdpProxyPort: f.dnsOverUdpProxyPort, dnsOverTcpProxyPort: f.dnsOverTcpProxyPort,
-      dnsTlsCertificatePath: f.dnsTlsCertificatePath || '', dnsTlsCertificatePassword: f.dnsTlsCertificatePassword || '',
-      dnsReverseProxyNetworkACL: fromList(toList(f.dnsReverseProxyNetworkACL)), dnsOverHttpRealIpHeader: f.dnsOverHttpRealIpHeader || '',
+    try {
+      await saveSettings(patch); toast(changeCount === 1 ? '1 setting saved' : `${changeCount} settings saved`)
+      // Reload first, then drop the form, so it is rebuilt from what the server now holds.
+      await qc.invalidateQueries({ queryKey: ['settings'] }); setF(null); setBase(null)
     }
-    try { await saveSettings(patch); toast('Settings saved'); setF(null); qc.invalidateQueries({ queryKey: ['settings'] }) }
     catch (e: any) { toast(e?.message || 'Failed', 'err') } finally { setBusy(false) }
   }
 
-  const downloadBackup = () => {
-    const a = document.createElement('a')
-    a.href = settingsBackupUrl(backupFlags)
-    a.download = ''
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
+  const downloadBackup = async () => {
+    setBackingUp(true)
+    try { await fetchBackup(backupFlags) }
+    catch (e: any) { toast(e?.message || 'Backup failed', 'err') } finally { setBackingUp(false) }
   }
 
   const doRestore = async () => {
@@ -126,7 +105,7 @@ export default function Settings() {
       await restoreSettings(restoreFile, { ...restoreFlags, deleteExistingFiles: deleteExisting })
       toast('Restore complete')
       toast('The server may need a moment to apply changes.')
-      qc.invalidateQueries({ queryKey: ['settings'] })
+      await qc.invalidateQueries({ queryKey: ['settings'] }); setF(null); setBase(null)
     } catch (e: any) { toast(e?.message || 'Restore failed', 'err') } finally { setRestoring(false) }
   }
 
@@ -134,7 +113,12 @@ export default function Settings() {
     <div className="space-y-5">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-extrabold tracking-tight">Settings</h1>
-        <button className="btn-primary" disabled={busy} onClick={save}><Save size={15} /> {busy ? 'Saving…' : 'Save changes'}</button>
+        <div className="flex items-center gap-3">
+          {problem && <span className="text-[12px] text-bad">{problem}</span>}
+          <button className="btn-primary" disabled={busy || changeCount === 0 || !!problem} onClick={save} title={problem || (changeCount === 0 ? 'Nothing has been changed' : 'Only the settings you changed are sent')}>
+            <Save size={15} /> {busy ? 'Saving…' : changeCount === 0 ? 'No changes' : changeCount === 1 ? 'Save 1 change' : `Save ${changeCount} changes`}
+          </button>
+        </div>
       </div>
       <div className="inline-flex flex-wrap gap-1 rounded-xl border border-line bg-surface p-1">
         {TABS.map(t => <button key={t} onClick={() => setTab(t)} className={`rounded-lg px-4 py-1.5 text-[13px] font-semibold transition ${tab === t ? 'bg-surface3 text-accent' : 'text-dim hover:text-white'}`}>{t}</button>)}
@@ -182,7 +166,7 @@ export default function Settings() {
             <Field label="TLS certificate path"><input className="input w-full" autoComplete="off" value={f.webServiceTlsCertificatePath || ''} onChange={e => set('webServiceTlsCertificatePath', e.target.value)} /></Field>
             <Field label="TLS certificate password"><input className="input w-full" type="password" autoComplete="new-password" value={f.webServiceTlsCertificatePassword || ''} onChange={e => set('webServiceTlsCertificatePassword', e.target.value)} /></Field>
             <Field label="Reverse proxy addresses (one per line)"><textarea className="input min-h-[64px] w-full" value={toList(f.webServiceReverseProxyAddresses)} onChange={e => set('webServiceReverseProxyAddresses', e.target.value)} /></Field>
-            <Field label="Real IP header"><input className="input w-full" value={f.webServiceRealIpHeader || ''} onChange={e => set('webServiceRealIpHeader', e.target.value)} /></Field>
+            <Field label="Real IP header (blank = X-Real-IP)"><input className="input w-full" placeholder="X-Real-IP" value={f.webServiceRealIpHeader || ''} onChange={e => set('webServiceRealIpHeader', e.target.value)} /></Field>
           </div></Card>
           <Card><CardHead title="DNS listen endpoints" /><div className="space-y-3.5 p-5">
             <Field label="DNS listen endpoints (addr:port, one per line)"><textarea className="input min-h-[96px] w-full" value={toList(f.dnsServerLocalEndPoints)} onChange={e => set('dnsServerLocalEndPoints', e.target.value)} /></Field>
@@ -306,7 +290,7 @@ export default function Settings() {
               <CheckRow key={it.k} label={it.label} on={!!backupFlags[it.k]} set={v => setBackupFlags(s => ({ ...s, [it.k]: v }))} />
             ))}
             <div className="pt-3">
-              <button className="btn-primary" onClick={downloadBackup}><Download size={15} /> Download backup</button>
+              <button className="btn-primary" disabled={backingUp} onClick={downloadBackup}><Download size={15} /> {backingUp ? 'Preparing…' : 'Download backup'}</button>
             </div>
           </div></Card>
           <Card><CardHead title="Restore" /><div className="space-y-1 p-5">
