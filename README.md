@@ -3,7 +3,7 @@
 A modern, fast web UI for [Technitium DNS Server](https://github.com/TechnitiumSoftware/DnsServer), built on its REST API.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-a3e635.svg)](LICENSE)
-[![CI](https://github.com/tekgnosis-net/technitium-console/actions/workflows/ci.yml/badge.svg)](https://github.com/tekgnosis-net/technitium-console/actions/workflows/ci.yml)
+[![CI](https://github.com/maferick/technitium-console/actions/workflows/ci.yml/badge.svg)](https://github.com/maferick/technitium-console/actions/workflows/ci.yml)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-a3e635.svg)](CONTRIBUTING.md)
 ![React](https://img.shields.io/badge/React-18-1f2937.svg)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-1f2937.svg)
@@ -67,7 +67,7 @@ stays same-origin (no CORS, the session token stays first-party). Point it at yo
 docker run -d --name technitium-console \
   -e TECHNITIUM_UPSTREAM=192.168.1.5:5380 \
   -p 8080:80 \
-  ghcr.io/tekgnosis-net/technitium-console:latest
+  ghcr.io/maferick/technitium-console:latest
 ```
 
 Then open `http://localhost:8080` and log in with your Technitium credentials.
@@ -84,7 +84,7 @@ build the image from your checkout instead of pulling it.
 
 ### Published images
 
-CI publishes `ghcr.io/tekgnosis-net/technitium-console` for `linux/amd64` and `linux/arm64`:
+CI publishes `ghcr.io/maferick/technitium-console` for `linux/amd64` and `linux/arm64`:
 
 | Tag | What it is |
 | --- | --- |
@@ -149,7 +149,7 @@ stops the container with a message.
 | `CONSOLE_TRUSTED_PROXIES` | empty | Comma-separated IP addresses or CIDR ranges of your own reverse proxy in front of the console. Only then is its `X-Forwarded-For` header believed; see [Who Technitium sees](#who-technitium-sees). |
 | `CONSOLE_SECURITY_HEADERS` | `on` | `on` or `off`. Sends a content security policy that allows this origin only, plus no-sniff, no-referrer and no-framing headers, on everything the console serves. |
 | `CONSOLE_FRAME_ANCESTORS` | `'none'` | Who may show the console in a frame: `'none'`, `'self'`, or origins such as `https://portal.example.com` (space-separated). |
-| `CONSOLE_IMAGE` | `ghcr.io/tekgnosis-net/technitium-console:latest` | Image the Compose file runs; see [Published images](#published-images). |
+| `CONSOLE_IMAGE` | `ghcr.io/maferick/technitium-console:latest` | Image the Compose file runs; see [Published images](#published-images). |
 
 Put it behind your own reverse proxy for HTTPS, and restrict access the same way you would any DNS
 admin panel (VPN, IP allow-list, or auth at the proxy). See [SECURITY.md](SECURITY.md).

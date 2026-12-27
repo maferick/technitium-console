@@ -10,7 +10,7 @@ of the project.
 
 ## Reporting bugs
 
-Open a [bug report](https://github.com/tekgnosis-net/technitium-console/issues/new?template=bug_report.yml).
+Open a [bug report](https://github.com/maferick/technitium-console/issues/new?template=bug_report.yml).
 The single most useful thing you can include is, from your browser DevTools (F12):
 
 - the **Console** tab: any red error text, and
@@ -24,7 +24,7 @@ Please redact any session tokens.
 Requirements: Node 22 or newer (CI and the image build use Node 26) and a reachable Technitium DNS Server.
 
 ```bash
-git clone https://github.com/tekgnosis-net/technitium-console.git
+git clone https://github.com/maferick/technitium-console.git
 cd technitium-console
 npm install
 

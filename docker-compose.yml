@@ -9,7 +9,7 @@
 services:
   technitium-console:
     build: .
-    image: "${CONSOLE_IMAGE:-ghcr.io/tekgnosis-net/technitium-console:latest}"
+    image: "${CONSOLE_IMAGE:-ghcr.io/maferick/technitium-console:latest}"
     container_name: technitium-console
     restart: unless-stopped
     environment:
