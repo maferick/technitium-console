@@ -36,7 +36,7 @@ body:
     id: console-version
     attributes:
       label: technitium-console version / image tag
-      placeholder: "v1.1.0 or latest"
+      placeholder: "v1.2.0 or latest"
   - type: dropdown
     id: browser
     attributes:
