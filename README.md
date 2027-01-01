@@ -45,7 +45,8 @@ Near-complete parity with the stock admin UI, plus a few quality-of-life extras:
   notify, dynamic updates + security policies, catalog), and the full **DNSSEC lifecycle** (sign with
   options, key states, rollover/retire, NSEC/NSEC3, DS records).
 - **DHCP**: leases (reserve in one click) and a full scope editor (every option).
-- **Cache** browser, **Allow/Block** lists, **Apps** (install/update/config + store).
+- **Cache** browser, **Allow/Block** lists, **Apps** (install/update/config + store). An app's JSON config opens as a form
+  generated from the config itself, with the raw text one tab away.
 - **Settings**: general, forwarders & proxy, recursion, blocking, TSIG keys, web service & TLS,
   optional protocols (DoT/DoH/DoQ), and backup & restore.
 - **Administration**: sessions, users, groups, an editable permissions matrix, API tokens, SSO (OIDC).

@@ -30,7 +30,7 @@ export function Menu({ items, label, align = 'right' }: { items: MenuItem[]; lab
   )
 }
 
-export function Modal({ open, onClose, title, children, footer, wide }: { open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
+export function Modal({ open, onClose, title, children, footer, wide, xwide }: { open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode; wide?: boolean; xwide?: boolean }) {
   useEffect(() => {
     if (!open) return
     const on = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
@@ -39,7 +39,7 @@ export function Modal({ open, onClose, title, children, footer, wide }: { open: 
   if (!open) return null
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm" onClick={onClose}>
-      <div className={`card w-full ${wide ? 'max-w-lg' : 'max-w-md'} animate-fadeUp`} onClick={e => e.stopPropagation()}>
+      <div className={`card w-full ${xwide ? 'max-w-2xl' : wide ? 'max-w-lg' : 'max-w-md'} animate-fadeUp`} onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
           <h3 className="text-[15px] font-bold tracking-tight">{title}</h3>
           <button onClick={onClose} className="text-mut transition hover:text-white"><X size={18} /></button>
@@ -48,6 +48,16 @@ export function Modal({ open, onClose, title, children, footer, wide }: { open: 
         {footer && <div className="flex justify-end gap-2 border-t border-line px-5 py-3.5">{footer}</div>}
       </div>
     </div>
+  )
+}
+
+// on/off switch
+export function Toggle({ on, set, label }: { on: boolean; set: (v: boolean) => void; label?: string }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} aria-label={label} onClick={() => set(!on)}
+      className={`relative h-6 w-11 shrink-0 rounded-full transition ${on ? 'bg-accent' : 'bg-surface3'}`}>
+      <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all ${on ? 'left-[22px]' : 'left-0.5'}`} />
+    </button>
   )
 }
 
