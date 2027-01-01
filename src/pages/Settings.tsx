@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Save, Plus, Trash2, Lock, AlertTriangle, Download, Upload } from 'lucide-react'
 import { getSettings, saveSettings, downloadBackup as fetchBackup, restoreSettings, BackupFlags } from '../lib/api'
-import { Card, CardHead, Spinner, Field, toast } from '../components/ui'
+import { Card, CardHead, Spinner, Field, Toggle, toast } from '../components/ui'
 import { toForm, settingsParams, changedSettings, changedKeys, settingsError } from '../lib/settings'
 
 const TABS = ['General', 'Web Service', 'Optional Protocols', 'Proxy & Forwarders', 'Recursion', 'Blocking', 'TSIG', 'Backup & Restore'] as const
@@ -15,9 +15,6 @@ const TSIG_ALGO = ['hmac-sha256', 'hmac-sha512', 'hmac-sha384', 'hmac-sha1', 'hm
 
 const toList = (v: any) => Array.isArray(v) ? v.join('\n') : (v || '')
 
-function Toggle({ on, set }: { on: boolean; set: (v: boolean) => void }) {
-  return <button onClick={() => set(!on)} className={`relative h-6 w-11 shrink-0 rounded-full transition ${on ? 'bg-accent' : 'bg-surface3'}`}><span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all ${on ? 'left-[22px]' : 'left-0.5'}`} /></button>
-}
 const TRow = ({ label, on, set }: { label: string; on: boolean; set: (v: boolean) => void }) =>
   <div className="flex items-center justify-between py-2.5"><span className="text-sm text-dim">{label}</span><Toggle on={on} set={set} /></div>
 const RO = ({ label, value }: { label: string; value: string }) => (
